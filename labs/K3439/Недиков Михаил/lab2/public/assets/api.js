@@ -1,5 +1,5 @@
 const bookingApi = (() => {
-  async function request(path, { method = 'GET', body } = {}) {
+  async function request(path, { method = 'GET', body, signal } = {}) {
     let response;
     try {
       response = await fetch('api/' + path, {
@@ -7,6 +7,7 @@ const bookingApi = (() => {
         credentials: 'same-origin',
         headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal,
       });
     } catch {
       throw new Error('Сервер недоступен. Проверьте подключение и попробуйте ещё раз.');
@@ -33,7 +34,13 @@ const bookingApi = (() => {
 
   return {
     currentUser,
-    restaurants: () => request('restaurants'),
+    restaurants(filters, signal) {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(filters)) {
+        if (value) params.set(name, value);
+      }
+      return request(params.size ? 'restaurants?' + params : 'restaurants', { signal });
+    },
     restaurant: id => request('restaurants/' + encodeURIComponent(id)),
     register: body => request('auth/register', { method: 'POST', body }),
     login: body => request('auth/login', { method: 'POST', body }),

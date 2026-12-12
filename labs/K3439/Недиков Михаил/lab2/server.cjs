@@ -19,6 +19,11 @@ const sessions = new Map();
 const sessionLifetime = 8 * 60 * 60 * 1000;
 const cookieName = 'za_stolom_session';
 const cookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api' };
+const priceFilters = {
+  low: price => price < 2000,
+  middle: price => price >= 2000 && price <= 3000,
+  high: price => price > 3000,
+};
 
 server.disable('x-powered-by');
 server.use(jsonServer.defaults({ static: join(__dirname, 'public'), noCors: true, logger: false }));
@@ -27,6 +32,24 @@ server.use('/api', (req, res, next) => {
   next();
 });
 server.use('/api', jsonServer.bodyParser);
+
+server.get('/api/restaurants', (req, res) => {
+  const allowed = ['query', 'cuisine', 'district', 'price'];
+  const { query = '', cuisine, district, price } = req.query;
+  if (Object.entries(req.query).some(([key, value]) => !allowed.includes(key) || typeof value !== 'string')
+      || (price && !Object.hasOwn(priceFilters, price))) {
+    return res.status(400).json({ message: 'Некорректные параметры поиска ресторанов.' });
+  }
+
+  const search = query.trim().toLocaleLowerCase('ru-RU');
+  const matches = db.get('restaurants').filter(restaurant =>
+    (!search || restaurant.name.toLocaleLowerCase('ru-RU').includes(search))
+    && (!cuisine || restaurant.cuisine === cuisine)
+    && (!district || restaurant.district === district)
+    && (!price || priceFilters[price](restaurant.price)),
+  ).value();
+  res.json(matches);
+});
 
 function sessionToken(req) {
   return (req.headers.cookie || '').split(/;\s*/)
@@ -157,9 +180,9 @@ server.post('/api/bookings', requireUser, (req, res) => {
   res.status(201).json(bookingDetails(booking));
 });
 
-// Открываем REST-роутер JSON Server только на чтение каталога.
+// Страницу отдельного ресторана обслуживает REST-роутер JSON Server.
 server.use('/api', (req, res, next) => {
-  if (req.method === 'GET' && /^\/restaurants(?:\/[a-z0-9-]+)?\/?$/.test(req.path)) {
+  if (req.method === 'GET' && /^\/restaurants\/[a-z0-9-]+\/?$/.test(req.path)) {
     if (Object.keys(req.query).length) {
       return res.status(400).json({ message: 'У этого маршрута нет параметров запроса.' });
     }

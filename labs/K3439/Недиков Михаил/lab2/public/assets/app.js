@@ -27,38 +27,17 @@ function showError(element, message) {
   element.textContent = message;
 }
 
-async function renderCatalog() {
+function renderCatalog() {
   const form = document.querySelector('#filters');
   const list = document.querySelector('#restaurant-list');
   const count = document.querySelector('#results-count');
   const reset = document.querySelector('#reset-filters');
   const empty = document.querySelector('#restaurant-empty');
-  const priceFilters = {
-    low: price => price < 2000,
-    middle: price => price >= 2000 && price <= 3000,
-    high: price => price > 3000,
-  };
-  count.textContent = 'Загружаем рестораны…';
-  let restaurants;
-  try {
-    restaurants = await bookingApi.restaurants();
-  } catch (error) {
-    count.textContent = '';
-    showError(document.querySelector('#page-error'), error.message);
-    return;
-  }
+  const pageError = document.querySelector('#page-error');
+  let controller;
 
-  function update() {
-    const { query, cuisine, district, price } = Object.fromEntries(new FormData(form));
-    const search = query.trim().toLocaleLowerCase('ru-RU');
-    const matches = restaurants.filter(restaurant =>
-      restaurant.name.toLocaleLowerCase('ru-RU').includes(search)
-      && (!cuisine || restaurant.cuisine === cuisine)
-      && (!district || restaurant.district === district)
-      && (!price || priceFilters[price](restaurant.price)),
-    );
-
-    list.innerHTML = matches.map(restaurant => {
+  function showRestaurants(restaurants) {
+    list.innerHTML = restaurants.map(restaurant => {
       const photo = restaurant.photos[0];
       return `
         <div class="col-md-6 col-lg-4">
@@ -80,9 +59,29 @@ async function renderCatalog() {
         </div>`;
     }).join('');
 
-    count.textContent = `Найдено: ${matches.length}`;
-    reset.hidden = !query && !cuisine && !district && !price;
-    empty.hidden = matches.length > 0;
+    count.textContent = `Найдено: ${restaurants.length}`;
+    empty.hidden = restaurants.length > 0;
+  }
+
+  async function update() {
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    const filters = Object.fromEntries(new FormData(form));
+    reset.hidden = !Object.values(filters).some(Boolean);
+    empty.hidden = true;
+    pageError.textContent = '';
+    count.textContent = 'Загружаем рестораны…';
+
+    try {
+      const restaurants = await bookingApi.restaurants(filters, signal);
+      if (!signal.aborted) showRestaurants(restaurants);
+    } catch (error) {
+      if (signal.aborted) return;
+      list.replaceChildren();
+      count.textContent = '';
+      showError(pageError, error.message);
+    }
   }
 
   form.addEventListener('submit', event => event.preventDefault());
